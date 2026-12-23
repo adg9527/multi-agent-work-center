@@ -1,4 +1,4 @@
-import Multiagentworkcenter.AgentCenter.OpenCodeAgent.test.test_run as OpenCode_run
+from AgentCenter.AgentWorkCenter.AgentWorkCenter import AgentWorkCenter
 import threading
 import asyncio
 import time
@@ -12,11 +12,13 @@ class WorkModelConsumer():
         self.message = ''
         self.connection = None
         self.channel = None
+        self.agent_work_center = None
+
     def create_channel(self):
         self.connection = pika.BlockingConnection(
             pika.ConnectionParameters(host=self.host)
         )
-
+        self.agent_work_center = AgentWorkCenter()
         self.channel = self.connection.channel()
 
         self.channel.queue_declare(
@@ -25,18 +27,16 @@ class WorkModelConsumer():
             arguments={'x-queue-type': 'quorum'}
         )
     
-    def ConsumeWork(self):
+    def ConsumeWork(self,AgenName:str):
         if self.channel is None:
             self.create_channel()
         print(' [*] Waiting for messages. To exit press CTRL+C')
 
         def callback(ch,method,properties,body):
             print(f"{ch._impl.connection.params.host}->{method.routing_key}：{body.decode()}")
-
-            asyncio.run(OpenCode_run.run(body.decode()))
-
+            asyncio.run(self.agent_work_center.run_agent(AgenName, body.decode()))
+            # self.agent_work_center.run_agent(AgenName, body.decode())
             ch.basic_ack(delivery_tag=method.delivery_tag)
-
             
         self.channel.basic_qos(prefetch_count=1)
         self.channel.basic_consume(
@@ -53,5 +53,6 @@ class WorkModelConsumer():
 
 if __name__ == "__main__":
     workModelQueues=WorkModelConsumer('task_queue','task_queue')
-    workModelQueues.ConsumeWork()
+    AgentName = input("请输入要运行的代理名称: ")
+    workModelQueues.ConsumeWork(AgentName)
     workModelQueues.close()
