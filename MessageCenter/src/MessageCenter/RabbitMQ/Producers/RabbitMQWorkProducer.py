@@ -2,7 +2,7 @@ import pika
 import sys
 
 class WorkModelQueues():
-    def __init__(self,queue:str,routing_key:str,host:str = 'localhost'):
+    def __init__(self,queue:str,routing_key:str,host:str = '127.0.0.1'):
         self.host = host
         self.queue = queue
         self.routing_key = routing_key

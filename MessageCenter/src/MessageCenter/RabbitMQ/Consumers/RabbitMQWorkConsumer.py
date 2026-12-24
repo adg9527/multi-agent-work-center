@@ -1,11 +1,10 @@
-from AgentCenter.AgentWorkCenter.AgentWorkCenter import AgentWorkCenter
 import threading
 import asyncio
 import time
 import pika
 
 class WorkModelConsumer():
-    def __init__(self, queue, routing_key, host = 'localhost'):
+    def __init__(self, queue, routing_key, host = '127.0.0.1'):
         self.host = host
         self.queue = queue
         self.routing_key = routing_key
@@ -15,6 +14,10 @@ class WorkModelConsumer():
         self.agent_work_center = None
 
     def create_channel(self):
+        # 延迟导入：AgentCenter 的 Runner 会导入 MessageCenter（发日志），
+        # 放在模块顶部会形成 MessageCenter ⇄ AgentCenter 循环导入
+        from AgentCenter.AgentDispatcher import AgentWorkCenter
+
         self.connection = pika.BlockingConnection(
             pika.ConnectionParameters(host=self.host)
         )
@@ -34,8 +37,8 @@ class WorkModelConsumer():
 
         def callback(ch,method,properties,body):
             print(f"{ch._impl.connection.params.host}->{method.routing_key}：{body.decode()}")
-            asyncio.run(self.agent_work_center.run_agent(AgenName, body.decode()))
-            # self.agent_work_center.run_agent(AgenName, body.decode())
+            # asyncio.run(self.agent_work_center.run_agent(AgenName, body.decode()))
+            self.agent_work_center.run_agent(AgenName, body.decode())
             ch.basic_ack(delivery_tag=method.delivery_tag)
             
         self.channel.basic_qos(prefetch_count=1)

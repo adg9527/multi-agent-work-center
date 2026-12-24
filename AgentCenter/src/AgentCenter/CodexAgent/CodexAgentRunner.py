@@ -1,3 +1,7 @@
+import asyncio
+import sys
+import logging
+
 from openai_codex import AsyncCodex, Sandbox
 from openai_codex.generated.v2_all import (
     ThreadItem,
@@ -5,8 +9,8 @@ from openai_codex.generated.v2_all import (
     CommandExecutionThreadItem,
     McpToolCallThreadItem,
 )
-import asyncio
-import sys
+
+from MessageCenter import AgentLogProducer
 
 # 除 item/completed 外，其余已知事件统一在一个 elif 里处理
 EVENT_LABELS = {
@@ -29,6 +33,12 @@ DELTA_EVENTS = {"item/agentMessage/delta", "item/commandExecution/outputDelta"}
 async def ChatAgentRun(question: str) -> str:
     WorkSpacePath = r"D:\project\Automatic task processing platform\Multiagentworkcenter\AgentCenter"
 
+    producer = AgentLogProducer()
+    producer.CreateConnection()
+
+    logging.basicConfig(level=logging.INFO)
+
+
     async with AsyncCodex() as codex:
         thread = await codex.thread_start(
             cwd=WorkSpacePath,
@@ -46,18 +56,20 @@ async def ChatAgentRun(question: str) -> str:
             event_type = event.method
             payload = event.payload
 
+            producer.PublishLog(f"Codex->Processing event:[{event_type}] {payload}")
+
             if event_type == "item/completed":
                 item = payload.item.root
                 if isinstance(item, AgentMessageThreadItem):        # AI 的回复
-                    print("AI 回复--->", item.text)
+                    print(item.text)
 
                 elif isinstance(item, CommandExecutionThreadItem):  # 执行命令
-                    print("命令--->", item.command, "退出码:", item.exit_code)
-                    print("输出--->", item.aggregated_output)
+                    print(item.command, "退出码:", item.exit_code)
+                    print(item.aggregated_output)
 
                 elif isinstance(item, McpToolCallThreadItem):       # 调用 MCP 工具
-                    print("MCP 调用--->", item.server, item.arguments)
-                    print("结果--->", item.result, item.error)
+                    print(item.server, item.arguments)
+                    print(item.result, item.error)
                     
                 print("")
 

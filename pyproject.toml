@@ -3,10 +3,13 @@
 [project]
 name = "multi-agent-work-center"
 version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "agentcenter",
     "messagecenter",
+    "pytest>=9.2.0",
     "registrycenter",
 ]
 
@@ -20,3 +23,8 @@ members = ["AgentCenter", "MessageCenter", "RegistryCenter"]
 agentcenter = { workspace = true }
 messagecenter = { workspace = true }
 registrycenter = { workspace = true }
+
+[tool.pytest.ini_options]
+# 本项目测试文件命名为 Test*.py（pytest 默认只认 test_*.py）
+python_files = ["Test*.py"]
+testpaths = ["AgentCenter/Tests", "MessageCenter/Tests", "RegistryCenter/Tests"]

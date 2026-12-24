@@ -1,3 +1,5 @@
+import asyncio
+
 from claude_agent_sdk import (
     query,
     ClaudeAgentOptions,
@@ -10,10 +12,12 @@ from claude_agent_sdk import (
     HookEventMessage,
     ThinkingBlock
 )
-from functools import partial
-import asyncio
+
+from MessageCenter.RabbitMQ.Producers import AgentLogProducer
 
 async def ClaudeAgentRun(question:str):
+    producer = AgentLogProducer()
+    producer.CreateConnection()
     WorkSpacePath = r"D:\project\Automatic task processing platform\Multiagentworkcenter\AgentCenter"
     options = ClaudeAgentOptions(
         cwd=WorkSpacePath,
@@ -27,14 +31,17 @@ async def ClaudeAgentRun(question:str):
         # print()
         if isinstance(message, AssistantMessage):
             for content in message.content:
+
+                producer.PublishLog(f"ClaudeAgent->Processing content: {content}")
+
                 if isinstance(content, TextBlock):
                     print(content.text, flush=True)
-                # elif isinstance(content, ToolUseBlock):
-                #     print("\n[执行项开始]", content.name)
-                #     print(content.input)
-                #     print("\n[执行项结束]")
-                else:
-                    print("Unknown content type:", content)
+                elif isinstance(content, ToolUseBlock):
+                    print("\n[执行项开始]", content.name)
+                    print(content.input)
+                    print("\n[执行项结束]")
+                # else:
+                #     print("Unknown content type:", content)
         # if isinstance(message, AssistantMessage):
         #     print()
         #     print("AssistantMessage--->", message)
@@ -87,5 +94,5 @@ async def ClaudeAgentRun(question:str):
         #     print("结果：", message.result)
 
 if __name__ == "__main__":
-    question = "只检查AgentCenter\ClaudeCodeAgent\main目录下的代码，找出明显的问题并给出修复建议。"
+    question = r"只检查AgentCenter\ClaudeCodeAgent\main目录下的代码，找出明显的问题并给出修复建议。"
     asyncio.run(ClaudeAgentRun(question))

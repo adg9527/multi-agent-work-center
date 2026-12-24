@@ -1,17 +1,15 @@
 import pika
-import sys
-import asyncio
 
 class AgentLogConsumer:
-    def __init__(self, host='localhost', port=5672, exchange='amq.topic', routing_key='agent.log'):
+    def __init__(self, host='127.0.0.1', port=5672, exchange='amq.topic', routing_key='agent.log'):
         self.host = host
         self.port = port
         self.exchange = exchange
         self.routing_key = routing_key
 
     def connect(self):
-        connection = pika.BlockingConnection(pika.ConnectionParameters(self.host, self.port))
-        channel = connection.channel()
+        self.connection = pika.BlockingConnection(pika.ConnectionParameters(self.host, self.port))
+        channel = self.connection.channel()
         # amq.* 是 RabbitMQ 内置交换机（durable=true），已存在，无需声明
         if not self.exchange.startswith('amq.'):
             channel.exchange_declare(exchange=self.exchange, exchange_type='topic', durable=True)

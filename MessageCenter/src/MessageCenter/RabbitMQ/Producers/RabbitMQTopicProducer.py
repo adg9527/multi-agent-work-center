@@ -2,7 +2,7 @@ import pika
 import sys
 
 class AgentLogProducer:
-    def __init__(self, host='localhost', port=5672, exchange='amq.topic', routing_key='agent.log'):
+    def __init__(self, host='127.0.0.1', port=5672, exchange='amq.topic', routing_key='agent.log'):
         self.host = host
         self.port = port
         self.exchange = exchange
