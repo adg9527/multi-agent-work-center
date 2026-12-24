@@ -1,3 +1,5 @@
+# 根目录只做 uv workspace：统一一个 .venv 和一份 uv.lock，
+# 各 Center 是独立的包，各自有 pyproject.toml。
 [project]
 name = "multi-agent-work-center"
 version = "0.1.0"
@@ -5,10 +7,24 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "aio-pika>=10.2.7",
-    "claude-agent-sdk>=0.2.200",
-    "openai-codex>=0.179.0",
-    "opencode-agent-sdk>=0.4.12",
-    "opencode-python-sdk>=0.3.0",
-    "pika>=1.5.2",
+    "agentcenter",
+    "messagecenter",
+    "pytest>=9.2.0",
+    "registrycenter",
 ]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["AgentCenter", "MessageCenter", "RegistryCenter"]
+
+[tool.uv.sources]
+agentcenter = { workspace = true }
+messagecenter = { workspace = true }
+registrycenter = { workspace = true }
+
+[tool.pytest.ini_options]
+# 本项目测试文件命名为 Test*.py（pytest 默认只认 test_*.py）
+python_files = ["Test*.py"]
+testpaths = ["AgentCenter/Tests", "MessageCenter/Tests", "RegistryCenter/Tests"]
