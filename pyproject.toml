@@ -9,6 +9,7 @@ requires-python = ">=3.12"
 dependencies = [
     "agentcenter",
     "messagecenter",
+    "pydantic>=2.14.4",
     "pytest>=9.2.0",
     "registrycenter",
 ]
@@ -27,4 +28,6 @@ registrycenter = { workspace = true }
 [tool.pytest.ini_options]
 # 本项目测试文件命名为 Test*.py（pytest 默认只认 test_*.py）
 python_files = ["Test*.py"]
-testpaths = ["AgentCenter/Tests", "MessageCenter/Tests", "RegistryCenter/Tests"]
+testpaths = ["AgentCenter/Tests", "MessageCenter/Tests", "RegistryCenter/Tests", "WebServiceCenter/Tests"]
+# WebServiceCenter 还不是 workspace 里的包，测试时需要把它的 src 加进导入路径
+pythonpath = ["WebServiceCenter/src"]

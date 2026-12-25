@@ -30,11 +30,8 @@ EVENT_LABELS = {
 DELTA_EVENTS = {"item/agentMessage/delta", "item/commandExecution/outputDelta"}
 
 
-async def ChatAgentRun(question: str) -> str:
+async def ChatAgentRun(question: str,topicChannel) -> str:
     WorkSpacePath = r"D:\project\Automatic task processing platform\Multiagentworkcenter\AgentCenter"
-
-    producer = AgentLogProducer()
-    producer.CreateConnection()
 
     logging.basicConfig(level=logging.INFO)
 
@@ -56,7 +53,7 @@ async def ChatAgentRun(question: str) -> str:
             event_type = event.method
             payload = event.payload
 
-            producer.PublishLog(f"Codex->Processing event:[{event_type}] {payload}")
+            topicChannel.PublishLog(f"Codex->Processing event:[{event_type}] {payload}")
 
             if event_type == "item/completed":
                 item = payload.item.root
@@ -70,8 +67,6 @@ async def ChatAgentRun(question: str) -> str:
                 elif isinstance(item, McpToolCallThreadItem):       # 调用 MCP 工具
                     print(item.server, item.arguments)
                     print(item.result, item.error)
-                    
-                print("")
 
             elif event_type in EVENT_LABELS:
                 label = EVENT_LABELS[event_type]
@@ -88,4 +83,5 @@ async def ChatAgentRun(question: str) -> str:
 if __name__ == "__main__":
     # 需要看命令输出和执行项详情时改成 logging.DEBUG
     question = "检查当前项目的 Python 代码，找出明显的问题"
-    asyncio.run(ChatAgentRun(question))
+    topicProducer = AgentLogProducer()
+    asyncio.run(ChatAgentRun(question, topicProducer.CreateConnection()))

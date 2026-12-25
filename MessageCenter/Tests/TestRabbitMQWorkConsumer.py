@@ -1,7 +1,7 @@
 """WorkModelConsumer（RabbitMQWorkConsumer.py）单元测试。
 
-不连真实 RabbitMQ、不跑真实代理：pika.BlockingConnection 和
-AgentWorkCenter 都换成 MagicMock。
+不连真实 RabbitMQ、不跑真实代理：pika.BlockingConnection 换成 MagicMock，
+传给 ConsumeWork 的 agent_work_center 也是 MagicMock。
 """
 
 from unittest.mock import MagicMock
@@ -20,15 +20,13 @@ def blocking_connection(monkeypatch):
 
 
 @pytest.fixture
-def dispatcher(monkeypatch):
-    # create_channel() 里才 import AgentWorkCenter（避免循环导入），所以替换定义它的模块
-    dispatcher_cls = MagicMock(name="AgentWorkCenter")
-    monkeypatch.setattr("AgentCenter.AgentDispatcher.AgentWorkCenter", dispatcher_cls)
-    return dispatcher_cls.return_value
+def dispatcher():
+    # MessageCenter 不导入 AgentCenter（避免循环导入），由调用方把它传给 ConsumeWork
+    return MagicMock(name="agent_work_center")
 
 
 @pytest.fixture
-def consumer(blocking_connection, dispatcher):
+def consumer(blocking_connection):
     return WorkModelConsumer("task_queue", "task_queue")
 
 
@@ -53,7 +51,7 @@ def test_init_stores_settings_without_connecting(blocking_connection):
     blocking_connection.assert_not_called()
 
 
-def test_create_channel_connects_and_declares_quorum_queue(blocking_connection, dispatcher):
+def test_create_channel_connects_and_declares_quorum_queue(blocking_connection):
     consumer = WorkModelConsumer("task_queue", "task_queue", host="mq.local")
     consumer.create_channel()
 
@@ -61,14 +59,13 @@ def test_create_channel_connects_and_declares_quorum_queue(blocking_connection, 
     assert params.host == "mq.local"
     assert consumer.connection is blocking_connection.return_value
     assert consumer.channel is blocking_connection.return_value.channel.return_value
-    assert consumer.agent_work_center is dispatcher
     consumer.channel.queue_declare.assert_called_once_with(
         queue="task_queue", durable=True, arguments={"x-queue-type": "quorum"}
     )
 
 
-def test_consume_work_sets_up_fair_dispatch_and_starts(consumer, blocking_connection):
-    consumer.ConsumeWork("claude")
+def test_consume_work_sets_up_fair_dispatch_and_starts(consumer, blocking_connection, dispatcher):
+    consumer.ConsumeWork("claude", dispatcher)
 
     channel = consumer.channel
     blocking_connection.assert_called_once()
@@ -77,18 +74,18 @@ def test_consume_work_sets_up_fair_dispatch_and_starts(consumer, blocking_connec
     channel.start_consuming.assert_called_once()
 
 
-def test_consume_work_reuses_existing_channel(consumer, blocking_connection):
+def test_consume_work_reuses_existing_channel(consumer, blocking_connection, dispatcher):
     existing = MagicMock(name="existing_channel")
     consumer.channel = existing
 
-    consumer.ConsumeWork("claude")
+    consumer.ConsumeWork("claude", dispatcher)
 
     blocking_connection.assert_not_called()
     existing.start_consuming.assert_called_once()
 
 
 def test_callback_runs_agent_with_decoded_body_and_acks(consumer, dispatcher):
-    consumer.ConsumeWork("claude")
+    consumer.ConsumeWork("claude", dispatcher)
     ch = make_channel()
 
     deliver(consumer, ch, body="检查代码".encode(), tag=7)
@@ -98,7 +95,7 @@ def test_callback_runs_agent_with_decoded_body_and_acks(consumer, dispatcher):
 
 
 def test_callback_acks_only_after_agent_finishes(consumer, dispatcher):
-    consumer.ConsumeWork("codex")
+    consumer.ConsumeWork("codex", dispatcher)
     ch = make_channel()
     events = []
     dispatcher.run_agent.side_effect = lambda *args: events.append("run")
@@ -110,7 +107,7 @@ def test_callback_acks_only_after_agent_finishes(consumer, dispatcher):
 
 
 def test_callback_handles_each_message(consumer, dispatcher):
-    consumer.ConsumeWork("opencode")
+    consumer.ConsumeWork("opencode", dispatcher)
     ch = make_channel()
 
     deliver(consumer, ch, body=b"task-1", tag=1)
@@ -151,7 +148,7 @@ def test_close_without_connection_does_nothing(consumer):
 
 @pytest.mark.xfail(strict=True, reason="callback 没有 try/except：代理报错会让整个消费者退出，消息也不 ack")
 def test_agent_error_does_not_kill_consumer(consumer, dispatcher):
-    consumer.ConsumeWork("claude")
+    consumer.ConsumeWork("claude", dispatcher)
     ch = make_channel()
     dispatcher.run_agent.side_effect = RuntimeError("agent crashed")
 
@@ -161,7 +158,7 @@ def test_agent_error_does_not_kill_consumer(consumer, dispatcher):
 
 
 @pytest.mark.xfail(strict=True, reason="未设置 heartbeat：代理任务超过约 60 秒，RabbitMQ 会断开连接")
-def test_heartbeat_covers_long_agent_tasks(blocking_connection, dispatcher):
+def test_heartbeat_covers_long_agent_tasks(blocking_connection):
     WorkModelConsumer("task_queue", "task_queue").create_channel()
 
     heartbeat = blocking_connection.call_args.args[0].heartbeat
