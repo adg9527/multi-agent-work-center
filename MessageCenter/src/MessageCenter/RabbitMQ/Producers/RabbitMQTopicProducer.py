@@ -17,6 +17,7 @@ class AgentLogProducer:
         # 自定义交换机才声明，durable 与内置保持一致
         if not self.exchange.startswith('amq.'):
             self.channel.exchange_declare(exchange=self.exchange, exchange_type='topic', durable=True)
+        return self.channel
         
     def PublishLog(self, message):
         if self.channel is None:

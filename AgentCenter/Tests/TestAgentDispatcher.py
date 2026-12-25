@@ -5,16 +5,23 @@
 """
 
 import inspect
+from unittest.mock import MagicMock
 
 import pytest
 
-from AgentCenter import AgentWorkCenter, ChatAgentRun, ClaudeAgentRun, OpenAgentRun
+from AgentCenter import AgentSDKCenter, AgentWorkCenter
 
 
 @pytest.fixture
-def center():
+def sdk():
+    # channel 是日志生产者，换成 MagicMock 就不会连 RabbitMQ
+    return AgentSDKCenter(MagicMock(name="log_producer"))
+
+
+@pytest.fixture
+def center(sdk):
     """把三个真实代理换成会记录调用的假代理。"""
-    work_center = AgentWorkCenter()
+    work_center = AgentWorkCenter(sdk)
     work_center.calls = []
 
     def make_fake(name):
@@ -28,18 +35,21 @@ def center():
     return work_center
 
 
-def test_registers_the_three_agents():
-    assert AgentWorkCenter().agents == {
-        "codex": ChatAgentRun,
-        "claude": ClaudeAgentRun,
-        "opencode": OpenAgentRun,
+def test_registers_the_three_agents(sdk):
+    assert AgentWorkCenter(sdk).agents == {
+        "codex": sdk.ChatAgentRun,
+        "claude": sdk.ClaudeAgentRun,
+        "opencode": sdk.OpenAgentRun,
     }
 
 
-@pytest.mark.parametrize("runner", [ClaudeAgentRun, ChatAgentRun, OpenAgentRun])
-def test_runners_are_coroutine_functions(runner):
-    # run_agent 用 asyncio.run 执行它们，所以必须是 async def
+@pytest.mark.parametrize("agent_name", ["codex", "claude", "opencode"])
+def test_runners_match_how_run_agent_calls_them(sdk, agent_name):
+    runner = AgentWorkCenter(sdk).agents[agent_name]
+
+    # run_agent 用 asyncio.run 执行它们，所以必须是 async def，且只收 question 一个参数
     assert inspect.iscoroutinefunction(runner)
+    inspect.signature(runner).bind("question")
 
 
 @pytest.mark.parametrize("agent_name", ["codex", "claude", "opencode"])

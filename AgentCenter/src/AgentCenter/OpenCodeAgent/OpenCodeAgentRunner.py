@@ -24,7 +24,7 @@ from opencode import AsyncOpencodeServer
 
 from MessageCenter import AgentLogProducer
 
-async def OpenAgentRun(question:str):
+async def OpenAgentRun(question:str,topicChannel):
     WorkSpacePath = r"D:\project\Automatic task processing platform\Multiagentworkcenter\AgentCenter"
     config = {
         "model":"opencode-go/deepseek-v4.1-flash",
@@ -32,8 +32,6 @@ async def OpenAgentRun(question:str):
     }
 
     async with AsyncOpencodeServer(cwd=WorkSpacePath) as server:
-        producer = AgentLogProducer()
-        producer.CreateConnection()
         async with server.client() as client:
 
             session = await client.session.create(
@@ -86,4 +84,6 @@ async def OpenAgentRun(question:str):
 if __name__ =="__main__":
     question = r"只检查D:\project\Automatictaskprocessingplatform\Multiagentworkcenter\AgentCenter目录下的 Python 代码"
     # 整体超时 10 分钟，超时后取消任务并退出，避免一直挂着
-    asyncio.run(asyncio.wait_for(OpenAgentRun(question), timeout=600))
+    producer = AgentLogProducer()
+    asyncio.run(OpenAgentRun(question, producer.CreateConnection()))
+    # asyncio.run(asyncio.wait_for(OpenAgentRun(question), timeout=600))

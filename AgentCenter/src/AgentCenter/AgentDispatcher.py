@@ -1,15 +1,15 @@
 import asyncio
 
-from AgentCenter import ClaudeAgentRun,ChatAgentRun,OpenAgentRun
-
+from .AgentSDK.AgentSDKCenter import AgentSDKCenter
 from Nacos import NacosRegistrClient
+from MessageCenter.RabbitMQ.Producers import AgentLogProducer
 
 class AgentWorkCenter():
-    def __init__(self):
+    def __init__(self,agentSDKCenter):
         self.agents = {
-            "codex": ChatAgentRun,
-            "claude": ClaudeAgentRun,
-            "opencode": OpenAgentRun
+            "codex": agentSDKCenter.ChatAgentRun,
+            "claude": agentSDKCenter.ClaudeAgentRun,
+            "opencode": agentSDKCenter.OpenAgentRun
         }
 
     def run_agent(self, agent_name, question):
@@ -33,4 +33,6 @@ async def main():
     # await client.close()
 
 if __name__ == "__main__":
+    producer = AgentLogProducer()
+    agentSDKCenter = AgentSDKCenter(producer.CreateConnection())  # Replace 'None' with your actual channel object
     asyncio.run(main())
