@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from FasApi.app.api.v1.endpoints import messRouter
+from .endpoints import messRouter
 
 router = APIRouter()
 router.include_router(
