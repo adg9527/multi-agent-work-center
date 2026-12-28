@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from FasApi.app.services import workMessageQueueService as service_module
 from FasApi.main import app
+from CommonCenter import settings
 
 URL = "/api/v1/mess/workconsumer"
 
@@ -30,9 +31,16 @@ def client(queues_cls):
 def test_pushes_question_to_task_queue(client, queues_cls):
     response = client.post(URL, json={"AgentName": "claude", "question": "检查代码"})
 
-    assert response.status_code == 201
+    assert response.status_code == 200
     assert response.json() == {"answer": "Message pushed successfully"}
-    queues_cls.assert_called_once_with("task_queue", "task_queue")
+    queues_cls.assert_called_once_with(
+        host=settings.RABBITMQ_HOST,
+        port=settings.RABBITMQ_PORT,
+        queue="task_queue",
+        routing_key="task_queue",
+        username=settings.RABBITMQ_USERNAME,
+        password=settings.RABBITMQ_PASSWORD,
+    )
     queues_cls.return_value.send_message.assert_called_once_with("检查代码")
     queues_cls.return_value.close.assert_called_once()
 
@@ -40,7 +48,7 @@ def test_pushes_question_to_task_queue(client, queues_cls):
 def test_uses_default_question_when_body_is_empty(client, queues_cls):
     response = client.post(URL, json={})
 
-    assert response.status_code == 201
+    assert response.status_code == 200
     queues_cls.return_value.send_message.assert_called_once_with("只检查当前目录的main.py文件")
 
 

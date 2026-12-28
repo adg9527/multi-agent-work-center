@@ -4,18 +4,36 @@ import time
 import pika
 
 class WorkModelConsumer():
-    def __init__(self, queue, routing_key, host = '127.0.0.1'):
+    def __init__(
+            self,
+            queue: str,
+            routing_key: str,
+            host: str = '192.168.79.100',
+            port: int = 5672,
+            username: str = 'guest',
+            password: str = 'guest'
+        ):
         self.host = host
+        self.port = port
         self.queue = queue
         self.routing_key = routing_key
         self.message = ''
         self.connection = None
         self.channel = None
+        self.username = username
+        self.password = password
 
     def create_channel(self):
 
         self.connection = pika.BlockingConnection(
-            pika.ConnectionParameters(host=self.host)
+            pika.ConnectionParameters(
+                host=self.host,
+                port=self.port,
+                credentials=pika.PlainCredentials(
+                     username=self.username,
+                     password=self.password
+                )
+            )
         )
         self.channel = self.connection.channel()
 

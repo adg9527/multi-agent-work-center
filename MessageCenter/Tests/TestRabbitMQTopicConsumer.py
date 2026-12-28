@@ -23,7 +23,7 @@ def blocking_connection(monkeypatch):
 def test_defaults():
     consumer = AgentLogConsumer()
 
-    assert (consumer.host, consumer.port) == ("127.0.0.1", 5672)
+    assert (consumer.host, consumer.port) == ("192.168.79.100", 5672)
     assert (consumer.exchange, consumer.routing_key) == ("amq.topic", "agent.log")
 
 
@@ -34,6 +34,15 @@ def test_connect_uses_host_and_port_and_keeps_connection(blocking_connection):
     params = blocking_connection.call_args.args[0]
     assert (params.host, params.port) == ("mq.local", 5673)
     assert consumer.connection is blocking_connection.return_value
+
+
+def test_connect_passes_username_and_password(blocking_connection):
+    consumer = AgentLogConsumer(host="mq.local", username="admin", password="secret")
+    consumer.connect()
+
+    params = blocking_connection.call_args.args[0]
+    assert params.credentials.username == "admin"
+    assert params.credentials.password == "secret"
 
 
 def test_connect_declares_exclusive_queue_and_binds_it(blocking_connection):

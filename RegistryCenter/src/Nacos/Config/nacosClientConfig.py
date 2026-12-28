@@ -20,7 +20,7 @@ def _require_env(name: str) -> str:
 def createNacosClientConfig():
     return (
         ClientConfigBuilder()
-        .server_address(os.getenv("NACOS_SERVER_ADDRESS", "127.0.0.1:8848"))
+        .server_address(os.getenv("NACOS_SERVER_ADDRESS", "192.168.79.100:8848"))
         .namespace_id(os.getenv("NACOS_NAMESPACE_ID", "public"))
         .username(_require_env("NACOS_USERNAME"))
         .password(_require_env("NACOS_PASSWORD"))

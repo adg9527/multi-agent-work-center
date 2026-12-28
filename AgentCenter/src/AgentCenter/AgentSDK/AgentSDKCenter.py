@@ -104,7 +104,6 @@ class AgentSDKCenter:
         options = ClaudeAgentOptions(
             cwd=self.WorkSpacePath,
             allowed_tools=["Read", "Glob", "Grep", "Edit", "Write"],
-            model="claude-sonnet-5-6",
             include_partial_messages=self.on_event is not None,     # 需要实时输出时才要增量
         )
 

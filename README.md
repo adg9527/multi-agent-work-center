@@ -41,6 +41,12 @@ AgentWorkCenter ──┬── codex     → AgentSDKCenter.ChatAgentRun
 │   └── Tests/
 │       ├── TestAgentDispatcher.py            # 分发逻辑单元测试
 │       └── TestCodexAgent.py / TestClaudeAgent.py / TestOpenCodeAgent.py  # 手动脚本，会调用真实 Agent
+├── CommonCenter/                             # 包 CommonCenter，集中读取 RabbitMQ 配置
+│   ├── pyproject.toml
+│   └── src/CommonCenter/
+│       └── ConfigCenter/
+│           ├── Settings.py                   # 基于 pydantic-settings 的配置（类 Settings），导出 settings
+│           └── resources/.env                # RabbitMQ 连接配置，需自行创建，不提交
 ├── MessageCenter/                            # 包 MessageCenter
 │   ├── pyproject.toml
 │   ├── src/MessageCenter/RabbitMQ/
@@ -78,8 +84,8 @@ AgentWorkCenter ──┬── codex     → AgentSDKCenter.ChatAgentRun
 
 - Python 3.12 及以上
 - [uv](https://docs.astral.sh/uv/)
-- RabbitMQ：监听 `127.0.0.1:5672`，使用默认账号，并支持 quorum 队列
-- Nacos（仅服务注册与发现需要）：默认地址 `127.0.0.1:8848`
+- RabbitMQ：默认监听 `192.168.79.100:5672`（studio 虚拟机），账号在 `CommonCenter` 的 `.env` 中配置，并支持 quorum 队列
+- Nacos（仅服务注册与发现需要）：默认地址 `192.168.79.100:8848`
 - 要使用的 Agent 需已在本机安装并登录：Codex、Claude Code 或 OpenCode
 
 ## 安装
@@ -96,9 +102,23 @@ uv sync
 docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management
 ```
 
-管理页面为 <http://localhost:15672>。
+管理页面为 <http://192.168.79.100:15672>。
 
 ## 配置
+
+### RabbitMQ 连接
+
+RabbitMQ 地址和账号从 `CommonCenter/src/CommonCenter/ConfigCenter/resources/.env` 读取（已被 `.gitignore` 忽略，不提交）。该文件不存在或缺少字段时，导入 `CommonCenter` 会直接报错，使用 HTTP 接口、流式 Agent 或启动脚本前必须先创建：
+
+```dotenv
+# 键名不区分大小写
+RABBITMQ_HOST=192.168.79.100
+RABBITMQ_PORT=5672
+RABBITMQ_USERNAME=guest
+RABBITMQ_PASSWORD=guest
+```
+
+`ApplicationBootstrap.py`、`AgentDispatcher.py`、HTTP 接口和流式接口都从 `CommonCenter.settings` 读取上述配置。直接实例化 `AgentLogProducer`、`WorkModelQueues`、`WorkModelConsumer`、`AgentLogConsumer` 而不传参数时，默认连接 `192.168.79.100:5672`，账号为 `guest` / `guest`。
 
 ### Agent 工作目录
 
@@ -113,7 +133,7 @@ center = AgentWorkCenter(AgentSDKCenter(producer, WorkSpacePath=r"D:\your\projec
 | Agent | 方法 | 当前模型 |
 |---|---|---|
 | `codex` | `ChatAgentRun` | `gpt-6-luna`，推理强度 medium |
-| `claude` | `ClaudeAgentRun` | `claude-sonnet-5-6` |
+| `claude` | `ClaudeAgentRun` | 不指定，使用 Claude Code 默认模型 |
 | `opencode` | `OpenAgentRun` | `opencode-go/deepseek-v4.1-flash`，推理强度 max |
 
 > **注意：** Agent 可以修改工作目录里的文件。Codex 使用 `workspace_write` 沙箱，Claude 允许 `Edit` 和 `Write`。建议指向有 Git 管理的目录，方便检查和回退。
@@ -126,7 +146,7 @@ center = AgentWorkCenter(AgentSDKCenter(producer, WorkSpacePath=r"D:\your\projec
 NACOS_USERNAME=你的账号
 NACOS_PASSWORD=你的密码
 # 以下可省略，括号内为默认值
-# NACOS_SERVER_ADDRESS（127.0.0.1:8848）
+# NACOS_SERVER_ADDRESS（192.168.79.100:8848）
 # NACOS_NAMESPACE_ID（public）
 ```
 
@@ -134,7 +154,7 @@ NACOS_PASSWORD=你的密码
 
 ## 使用
 
-先在仓库根目录执行一次 `uv sync`，三个包（`AgentCenter`、`MessageCenter`、`RegistryCenter`）会以可编辑方式装进同一个 `.venv`，之后在任何目录都能导入，改代码也不用重新安装。`WebServiceCenter` 还不是 workspace 包，启动时要用 `--app-dir` 指定源码目录。以下命令都在仓库根目录执行。
+先在仓库根目录执行一次 `uv sync`，四个包（`AgentCenter`、`CommonCenter`、`MessageCenter`、`RegistryCenter`）会以可编辑方式装进同一个 `.venv`，之后在任何目录都能导入，改代码也不用重新安装。`WebServiceCenter` 还不是 workspace 包，启动时要用 `--app-dir` 指定源码目录。以下命令都在仓库根目录执行。
 
 **1. 启动消费者**，按提示输入 `codex`、`claude` 或 `opencode`：
 
@@ -153,10 +173,10 @@ uv run python -m MessageCenter.RabbitMQ.Producers.RabbitMQWorkProducer
 方式二：HTTP 接口，先启动服务：
 
 ```powershell
-uv run python -m uvicorn FasApi.main:app --app-dir WebServiceCenter/src --port 8000
+uv run python -m uvicorn FasApi.main:app --app-dir WebServiceCenter/src --host 0.0.0.0 --port 8000
 ```
 
-再打开 <http://127.0.0.1:8000/docs> 在线调试，或用[下面的接口](#http-接口)提交。
+再打开 <http://192.168.79.100:8000/docs> 在线调试，或用[下面的接口](#http-接口)提交。
 
 **3. 查看 Agent 日志（可选）**，再开一个终端：
 
@@ -196,11 +216,11 @@ finally:
 
 ```powershell
 $body = @{ question = "检查代码" } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/mess/workconsumer `
+Invoke-RestMethod -Method Post -Uri http://192.168.79.100:8000/api/v1/mess/workconsumer `
   -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
 ```
 
-成功返回 `201` 和 `{"answer": "Message pushed successfully"}`，只表示已提交到队列，不代表任务已执行；字段类型错误返回 `422`，推送失败（如连不上 RabbitMQ）返回 `500`。
+成功返回 `200` 和 `{"answer": "Message pushed successfully"}`，只表示已提交到队列，不代表任务已执行；字段类型错误返回 `422`，推送失败（如连不上 RabbitMQ）返回 `500`。
 
 #### 流式运行 Agent
 
@@ -214,7 +234,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/mess/workconsum
 在 Git Bash 里调用（`-N` 表示不缓冲，收到就显示）：
 
 ```bash
-curl -N -X POST http://127.0.0.1:8000/api/v1/agent/agent \
+curl -N -X POST http://192.168.79.100:8000/api/v1/agent/agent \
   -H "Content-Type: application/json" \
   -d '{"AgentName":"codex","question":"hello"}'
 ```
@@ -237,7 +257,7 @@ curl -N -X POST http://127.0.0.1:8000/api/v1/agent/agent \
 先按[配置](#nacos)准备好 `.env`，并启动 Nacos 和 RabbitMQ（注册脚本启动时也会连接 RabbitMQ），再运行：
 
 ```powershell
-# 把 agent-worker（127.0.0.1:8080）注册到 Nacos，并保持运行
+# 把 agent-worker（192.168.79.100:8080）注册到 Nacos，并保持运行
 uv run python -m AgentCenter.AgentDispatcher
 
 # 另开终端，查询 agent-worker 的健康实例
@@ -250,7 +270,7 @@ uv run python RegistryCenter/Tests/test_NacosRegistration.py
 uv run pytest
 ```
 
-单元测试不连接真实的 RabbitMQ，也不调用真实的 Agent。两个标记为 `xfail` 的用例对应[已知限制](#已知限制)里的“没有异常处理”和“长任务会断线”，修复后需去掉标记。RegistryCenter 目前没有自动化测试。
+单元测试不连接真实的 RabbitMQ，也不调用真实的 Agent；但导入 HTTP 接口服务时会加载 `CommonCenter` 的 `.env`，所以跑测试前也要按[RabbitMQ 连接](#rabbitmq-连接)准备好该文件。两个标记为 `xfail` 的用例对应[已知限制](#已知限制)里的“没有异常处理”和“长任务会断线”，修复后需去掉标记。RegistryCenter 目前没有自动化测试。
 
 ## 新增 Agent
 
@@ -267,10 +287,10 @@ uv run pytest
 - **没有异常处理**：Agent 抛出异常时消费者会退出，未确认的消息回到队列，重启后会再次执行。
 - **长任务会断线**：没有设置 heartbeat，任务执行时间过长（约 60 秒以上）时 RabbitMQ 可能断开连接，导致消息无法确认、任务重复执行。
 - **执行任务依赖 RabbitMQ 日志**：连不上 RabbitMQ 时，Agent 会直接报错。
-- **服务注册尚未接入分发**：注册的 `127.0.0.1:8080` 是写死的示例地址，该端口没有实际服务。
+- **服务注册尚未接入分发**：注册的 `192.168.79.100:8080` 是写死的示例地址，该端口没有实际服务。
 - **每个消费者只对应一个 Agent**：不能在消息里指定由谁执行，`/mess/workconsumer` 的 `AgentName` 也不会写入消息。
 - **HTTP 接口没有鉴权**：任何能访问该端口的人都能提交任务或直接运行 Agent（可修改工作目录里的文件），请只在本机或可信网络使用。
 - **旧的独立 Runner 不能直接运行**：`CodexAgentRunner.py` 等三个文件的启动代码传入的是 RabbitMQ channel，而函数需要 `AgentLogProducer`，写日志时会报错。
 - **队列任务没有结果回传**：消费者没有使用 `run_agent` 的返回值，执行过程只发到日志交换机，不会保存。需要结果时请用流式接口。
-- **RabbitMQ 连接**：启动脚本固定使用 `127.0.0.1`，账号密码暂不支持配置。
+- **RabbitMQ 连接**：地址和账号从 `CommonCenter` 的 `.env` 读取，修改后需重启相关进程；手动脚本中直接实例化且不传参数的类仍使用默认值 `192.168.79.100:5672` 和 `guest` / `guest`。
 - **手动脚本**：`TestCodexAgent.py`、`TestClaudeAgent.py`、`TestOpenCodeAgent.py` 会调用真实 Agent，已在 `conftest.py` 中排除，不会被 pytest 收集。

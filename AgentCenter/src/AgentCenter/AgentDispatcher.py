@@ -3,6 +3,7 @@ import asyncio
 from .AgentSDK.AgentSDKCenter import AgentSDKCenter
 from Nacos import NacosRegistrClient
 from MessageCenter.RabbitMQ.Producers import AgentLogProducer
+from CommonCenter import settings
 
 class AgentWorkCenter():
     def __init__(self,agentSDKCenter):
@@ -25,7 +26,7 @@ async def main():
     await client.connect()
     result = await client.registerService(
         serviceName="agent-worker",
-        ip="127.0.0.1",
+        ip="192.168.79.100",
         port=8080
     )
     print(result)
@@ -33,6 +34,11 @@ async def main():
     # await client.close()
 
 if __name__ == "__main__":
-    producer = AgentLogProducer()
+    producer = AgentLogProducer(
+        host=settings.RABBITMQ_HOST,
+        port=settings.RABBITMQ_PORT,
+        username=settings.RABBITMQ_USERNAME,
+        password=settings.RABBITMQ_PASSWORD
+    )
     agentSDKCenter = AgentSDKCenter(producer.CreateConnection())  # Replace 'None' with your actual channel object
     asyncio.run(main())

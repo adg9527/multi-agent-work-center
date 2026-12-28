@@ -8,6 +8,7 @@ from AgentCenter import AgentSDKCenter, AgentWorkCenter
 from MessageCenter import AgentLogProducer
 
 from FasApi.app.schemas.agentModel import AgentRequest, AgentResponse, AgentStreamChunk
+from CommonCenter import settings
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,12 @@ class AgentService:
         # Agent 放在单独线程里运行：uvicorn --reload 在 Windows 上的事件循环不能启动子进程，
         # 而三个 Agent 都要启动子进程；run_agent 会在线程里新建可用的事件循环
         def run():
-            producer = AgentLogProducer()       # 负责把 Agent 日志发到 RabbitMQ
+            producer = AgentLogProducer(
+                host=settings.RABBITMQ_HOST,
+                port=settings.RABBITMQ_PORT,
+                username=settings.RABBITMQ_USERNAME,
+                password=settings.RABBITMQ_PASSWORD
+            )       # 负责把 Agent 日志发到 RabbitMQ
             try:
                 center = AgentWorkCenter(AgentSDKCenter(producer, on_event=on_event))
                 result = center.run_agent(agentRequest.AgentName, agentRequest.question)

@@ -1,14 +1,33 @@
 import pika
 
 class AgentLogConsumer:
-    def __init__(self, host='127.0.0.1', port=5672, exchange='amq.topic', routing_key='agent.log'):
+    def __init__(
+            self, 
+            host:str = '192.168.79.100',
+            port: int = 5672,
+            exchange: str = 'amq.topic',
+            routing_key: str = 'agent.log',
+            username: str = 'guest',
+            password: str = 'guest'
+        ):
         self.host = host
         self.port = port
         self.exchange = exchange
         self.routing_key = routing_key
+        self.username = username
+        self.password = password
 
     def connect(self):
-        self.connection = pika.BlockingConnection(pika.ConnectionParameters(self.host, self.port))
+        self.connection = pika.BlockingConnection(
+            pika.ConnectionParameters(
+                self.host,
+                self.port,
+                credentials=pika.PlainCredentials(
+                    self.username,
+                    self.password
+                )
+            )
+        )
         channel = self.connection.channel()
         # amq.* 是 RabbitMQ 内置交换机（durable=true），已存在，无需声明
         if not self.exchange.startswith('amq.'):

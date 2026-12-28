@@ -32,7 +32,7 @@ def consumer(blocking_connection):
 
 def make_channel():
     ch = MagicMock(name="channel_in_callback")
-    ch._impl.connection.params.host = "localhost"
+    ch._impl.connection.params.host = "192.168.79.100"
     return ch
 
 
@@ -57,6 +57,7 @@ def test_create_channel_connects_and_declares_quorum_queue(blocking_connection):
 
     params = blocking_connection.call_args.args[0]
     assert params.host == "mq.local"
+    assert params.port == 5672
     assert consumer.connection is blocking_connection.return_value
     assert consumer.channel is blocking_connection.return_value.channel.return_value
     consumer.channel.queue_declare.assert_called_once_with(

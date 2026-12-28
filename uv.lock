@@ -17,6 +17,7 @@ resolution-markers = [
 [manifest]
 members = [
     "agentcenter",
+    "commoncenter",
     "messagecenter",
     "multi-agent-work-center",
     "registrycenter",
@@ -803,6 +804,17 @@ sdist = { url = "https://mirrors.aliyun.com/pypi/packages/d8/53/6f443c9a4a8358a9
 wheels = [
     { url = "https://mirrors.aliyun.com/pypi/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6" },
 ]
+
+[[package]]
+name = "commoncenter"
+version = "0.1.0"
+source = { editable = "CommonCenter" }
+dependencies = [
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic-settings", specifier = ">=2.0.0" }]
 
 [[package]]
 name = "cryptography"
@@ -1876,9 +1888,11 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "agentcenter" },
+    { name = "commoncenter" },
     { name = "fastapi", extra = ["standard"] },
     { name = "messagecenter" },
     { name = "pydantic" },
+    { name = "pydantic-settings" },
     { name = "pytest" },
     { name = "registrycenter" },
 ]
@@ -1886,9 +1900,11 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "agentcenter", editable = "AgentCenter" },
+    { name = "commoncenter", editable = "CommonCenter" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.168.4" },
     { name = "messagecenter", editable = "MessageCenter" },
     { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "registrycenter", editable = "RegistryCenter" },
 ]

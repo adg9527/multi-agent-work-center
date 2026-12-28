@@ -21,7 +21,7 @@ def connection_cls(monkeypatch):
 def test_defaults():
     producer = AgentLogProducer()
 
-    assert (producer.host, producer.port) == ("127.0.0.1", 5672)
+    assert (producer.host, producer.port) == ("192.168.79.100", 5672)
     assert (producer.exchange, producer.routing_key) == ("amq.topic", "agent.log")
     assert producer.connection is None and producer.channel is None
 
