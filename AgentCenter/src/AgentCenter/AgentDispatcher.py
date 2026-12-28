@@ -14,7 +14,7 @@ class AgentWorkCenter():
 
     def run_agent(self, agent_name, question):
         if agent_name in self.agents:
-            asyncio.run(self.agents[agent_name](question))
+            return asyncio.run(self.agents[agent_name](question))
         else:
             print("无效参数")
 

@@ -66,9 +66,16 @@ def test_run_agent_unknown_name_prints_error_and_runs_nothing(center, capsys):
     assert center.calls == []
 
 
-def test_run_agent_is_synchronous_and_returns_none(center):
-    # run_agent 内部已经 asyncio.run 过；调用方不能再套一层 asyncio.run
-    assert center.run_agent("claude", "hello") is None
+def test_run_agent_returns_the_agent_result(center):
+    expected = object()
+
+    async def fake(question):
+        return expected
+
+    center.agents["claude"] = fake
+
+    # run_agent 内部已经 asyncio.run 过，直接拿到结果；调用方不能再套一层 asyncio.run
+    assert center.run_agent("claude", "hello") is expected
 
 
 def test_run_agent_propagates_agent_errors(center):
