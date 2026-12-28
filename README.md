@@ -1,6 +1,6 @@
 # 多 Agent 任务处理中心（multi-agent-work-center）
 
-用 RabbitMQ 排队任务（可通过 HTTP 接口或命令行提交），由消费者取出后交给指定的编码 Agent（Codex / Claude Code / OpenCode）执行，执行过程打印在消费者终端里，同时把 Agent 事件作为日志发到 RabbitMQ 的 Topic 交换机。另有基于 Nacos 的服务注册与发现（目前独立运行，尚未接入任务分发）。
+用 RabbitMQ 排队任务（可通过 HTTP 接口或命令行提交），由消费者取出后交给指定的编码 Agent（Codex / Claude Code / OpenCode）执行，同时把 Agent 事件作为日志发到 RabbitMQ 的 Topic 交换机。也可以通过流式 HTTP 接口直接运行 Agent，实时查看输出。另有基于 Nacos 的服务注册与发现（目前独立运行，尚未接入任务分发）。
 
 > 项目处于早期开发阶段，使用前请先看[已知限制](#已知限制)。
 
@@ -26,6 +26,8 @@ AgentWorkCenter ──┬── codex     → AgentSDKCenter.ChatAgentRun
                           ▼
                   AgentLogConsumer（打印日志）
 ```
+
+流式接口 `POST /api/v1/agent/agent` 不经过任务队列，直接调用 AgentWorkCenter，日志同样发到 `amq.topic`。
 
 ## 目录结构
 
@@ -61,10 +63,10 @@ AgentWorkCenter ──┬── codex     → AgentSDKCenter.ChatAgentRun
 │   │   ├── main.py                           # FastAPI 应用入口
 │   │   └── app/
 │   │       ├── api/v1/router.py              # v1 路由汇总
-│   │       ├── api/v1/endpoints/             # messRouter 已实现；agentRouter、taskRouter 为空占位
+│   │       ├── api/v1/endpoints/             # messRouter 提交任务，agentRouter 流式运行 Agent；taskRouter 为空占位
 │   │       ├── schemas/                      # 请求 / 响应模型
-│   │       └── services/                     # 把任务推送到工作队列
-│   └── Tests/TestWorkConsumerApi.py          # 接口单元测试
+│   │       └── services/                     # 推送任务到工作队列；运行 Agent 并转成事件流
+│   └── Tests/                                # 两个接口的单元测试
 ├── ApplicationBootstrap.py                   # 消费者启动入口：装配日志生产者、Agent 和消费者
 ├── Main.py                                   # uv 生成的占位入口
 ├── conftest.py                               # 让 pytest 跳过会调用真实 Agent 的手动脚本
@@ -100,7 +102,7 @@ docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management
 
 ### Agent 工作目录
 
-**运行前必须设置工作目录**，即 Agent 实际处理的项目路径。三个 Agent 共用 `AgentSDKCenter` 的 `WorkSpacePath` 参数，默认值是写死的本机路径。可以修改 `AgentCenter/src/AgentCenter/AgentSDK/AgentSDKCenter.py` 里的默认值，或在 `ApplicationBootstrap.py` 中传入：
+工作目录是 Agent 实际处理的项目路径，三个 Agent 共用 `AgentSDKCenter` 的 `WorkSpacePath` 参数，默认是本仓库的 `AgentCenter` 目录。要处理其他项目，在创建时传入（队列消费者在 `ApplicationBootstrap.py`，流式接口在 `agentService.py`）：
 
 ```python
 center = AgentWorkCenter(AgentSDKCenter(producer, WorkSpacePath=r"D:\your\project"))
@@ -110,9 +112,9 @@ center = AgentWorkCenter(AgentSDKCenter(producer, WorkSpacePath=r"D:\your\projec
 
 | Agent | 方法 | 当前模型 |
 |---|---|---|
-| `codex` | `ChatAgentRun` | `gpt-6.3-astra`，推理强度 medium |
+| `codex` | `ChatAgentRun` | `gpt-6-luna`，推理强度 medium |
 | `claude` | `ClaudeAgentRun` | `claude-sonnet-5-6` |
-| `opencode` | `OpenAgentRun` | OpenCode 自身的默认设置（见已知限制） |
+| `opencode` | `OpenAgentRun` | `opencode-go/deepseek-v4.1-flash`，推理强度 max |
 
 > **注意：** Agent 可以修改工作目录里的文件。Codex 使用 `workspace_write` 沙箱，Claude 允许 `Edit` 和 `Write`。建议指向有 Git 管理的目录，方便检查和回退。
 
@@ -175,12 +177,15 @@ from MessageCenter import AgentLogProducer
 producer = AgentLogProducer()
 try:
     center = AgentWorkCenter(AgentSDKCenter(producer, WorkSpacePath=r"D:\your\project"))
-    center.run_agent("claude", "检查当前项目的 Python 代码，找出明显的问题")
+    result = center.run_agent("claude", "检查当前项目的 Python 代码，找出明显的问题")
+    print(result.model_dump_json())  # agent、question、success、answer、error
 finally:
     producer.CloseConnection()
 ```
 
 ### HTTP 接口
+
+#### 提交任务到队列
 
 `POST /api/v1/mess/workconsumer`：把任务推送到 `task_queue`。
 
@@ -196,6 +201,36 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/mess/workconsum
 ```
 
 成功返回 `201` 和 `{"answer": "Message pushed successfully"}`，只表示已提交到队列，不代表任务已执行；字段类型错误返回 `422`，推送失败（如连不上 RabbitMQ）返回 `500`。
+
+#### 流式运行 Agent
+
+`POST /api/v1/agent/agent`：立即运行指定的 Agent，以 SSE（`text/event-stream`）边运行边返回。
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `question` | string | 必填 | 任务内容，不能为空 |
+| `AgentName` | string | `codex` | `codex`、`claude` 或 `opencode` |
+
+在 Git Bash 里调用（`-N` 表示不缓冲，收到就显示）：
+
+```bash
+curl -N -X POST http://127.0.0.1:8000/api/v1/agent/agent \
+  -H "Content-Type: application/json" \
+  -d '{"AgentName":"codex","question":"hello"}'
+```
+
+| 事件 | 数据 |
+|---|---|
+| `text` | `{"content": "..."}`，回复片段 |
+| `reasoning` | `{"content": "..."}`，思考过程片段 |
+| `tool` | `{"content": "..."}`，工具名或命令 |
+| `result` | `{"agent", "question", "success", "answer", "error"}`，最后一个事件 |
+
+- 参数错误返回 `422`。流开始后状态码固定为 `200`，运行是否成功看 `result` 里的 `success` 和 `error`。
+- 调用方断开后，Agent 会在下一次输出时停止。
+- 浏览器自带的 `EventSource` 不支持 POST，前端请用 `fetch` 读取流。
+
+`GET /health`：健康检查，返回 `{"status": "healthy"}`。
 
 ### 服务注册与发现
 
@@ -219,23 +254,23 @@ uv run pytest
 
 ## 新增 Agent
 
-1. 在 `AgentSDK/AgentSDKCenter.py` 的 `AgentSDKCenter` 类中实现 `async def XxxAgentRun(self, question: str)`，工作目录用 `self.WorkSpacePath`。
+1. 在 `AgentSDK/AgentSDKCenter.py` 的 `AgentSDKCenter` 类中实现 `async def XxxAgentRun(self, question: str) -> AgentResult`，工作目录用 `self.WorkSpacePath`，用 `self._emit` 发送流式接口的实时输出。
 2. 在 `AgentDispatcher.py` 的 `self.agents` 字典中加上名称和对应方法。
 3. 需要日志时，调用 `self.channel.PublishLog` 发布事件（`channel` 是传入的 `AgentLogProducer`）。
-4. 在 `AgentCenter/Tests/TestAgentDispatcher.py` 中补充用例。
+4. 在 `WebServiceCenter/src/FasApi/app/schemas/agentModel.py` 的 `AgentNameType` 中加上名称，流式接口才会接受。
+5. 在 `AgentCenter/Tests/TestAgentDispatcher.py` 中补充用例。
 
 ## 已知限制
 
-- **工作目录默认值写死**：没有配置文件或环境变量，换电脑或换目录都要改代码。
-- **OpenCode 的模型配置未生效**：`AgentSDKCenter.OpenAgentRun` 定义了 `config`，但没有传给 OpenCode。
+- **工作目录没有配置项**：没有配置文件或环境变量，处理其他项目时要改代码传入 `WorkSpacePath`。
 - **输错 Agent 名称会丢任务**：消费者只打印“无效参数”，消息仍会被确认。
 - **没有异常处理**：Agent 抛出异常时消费者会退出，未确认的消息回到队列，重启后会再次执行。
 - **长任务会断线**：没有设置 heartbeat，任务执行时间过长（约 60 秒以上）时 RabbitMQ 可能断开连接，导致消息无法确认、任务重复执行。
 - **执行任务依赖 RabbitMQ 日志**：连不上 RabbitMQ 时，Agent 会直接报错。
 - **服务注册尚未接入分发**：注册的 `127.0.0.1:8080` 是写死的示例地址，该端口没有实际服务。
-- **每个消费者只对应一个 Agent**：不能在消息里指定由谁执行，HTTP 接口的 `AgentName` 也不会写入消息。
-- **HTTP 接口没有鉴权**：任何能访问该端口的人都能提交任务，请只在本机或可信网络使用。
+- **每个消费者只对应一个 Agent**：不能在消息里指定由谁执行，`/mess/workconsumer` 的 `AgentName` 也不会写入消息。
+- **HTTP 接口没有鉴权**：任何能访问该端口的人都能提交任务或直接运行 Agent（可修改工作目录里的文件），请只在本机或可信网络使用。
 - **旧的独立 Runner 不能直接运行**：`CodexAgentRunner.py` 等三个文件的启动代码传入的是 RabbitMQ channel，而函数需要 `AgentLogProducer`，写日志时会报错。
-- **没有结果回传**：执行过程只打印在终端并发到日志交换机，不会保存。
+- **队列任务没有结果回传**：消费者没有使用 `run_agent` 的返回值，执行过程只发到日志交换机，不会保存。需要结果时请用流式接口。
 - **RabbitMQ 连接**：启动脚本固定使用 `127.0.0.1`，账号密码暂不支持配置。
 - **手动脚本**：`TestCodexAgent.py`、`TestClaudeAgent.py`、`TestOpenCodeAgent.py` 会调用真实 Agent，已在 `conftest.py` 中排除，不会被 pytest 收集。

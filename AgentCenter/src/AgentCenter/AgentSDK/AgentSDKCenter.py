@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 from claude_agent_sdk import (
     query,
@@ -50,6 +51,10 @@ from opencode import AsyncOpencodeServer
 
 from pydantic import BaseModel
 
+# 默认工作目录：仓库里的 AgentCenter 目录，按本文件位置计算，换电脑或换目录都能用
+# parents: [0]=AgentSDK [1]=AgentCenter（包） [2]=src [3]=AgentCenter
+DEFAULT_WORKSPACE = str(Path(__file__).resolve().parents[3])
+
 class AgentResult(BaseModel):
     """三个 Agent 统一的返回值；转 JSON 用 result.model_dump_json()"""
     agent: str                  # codex / claude / opencode
@@ -62,7 +67,7 @@ class AgentSDKCenter:
     def __init__(
             self,
             channel,
-            WorkSpacePath: str = r"D:\project\Automatic task processing platform\Multiagentworkcenter\AgentCenter",
+            WorkSpacePath: str = DEFAULT_WORKSPACE,
             on_event=None
             ):
         # 除 item/completed 外，其余已知事件统一在一个 elif 里处理

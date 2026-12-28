@@ -5,6 +5,7 @@
 """
 
 import inspect
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -33,6 +34,11 @@ def center(sdk):
     for name in list(work_center.agents):
         work_center.agents[name] = make_fake(name)
     return work_center
+
+
+def test_default_workspace_is_this_repo(sdk):
+    # 本文件在 AgentCenter/Tests/ 下，默认工作目录应是同一个仓库里的 AgentCenter
+    assert Path(sdk.WorkSpacePath) == Path(__file__).resolve().parents[1]
 
 
 def test_registers_the_three_agents(sdk):
