@@ -220,7 +220,7 @@ Invoke-RestMethod -Method Post -Uri http://192.168.79.100:8000/api/v1/mess/workc
   -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
 ```
 
-成功返回 `200` 和 `{"answer": "Message pushed successfully"}`，只表示已提交到队列，不代表任务已执行；字段类型错误返回 `422`，推送失败（如连不上 RabbitMQ）返回 `500`。
+成功返回 `200` 和 `{"answer": "检查代码 pushed successfully"}`（`question` 原文 + ` pushed successfully`），只表示已提交到队列，不代表任务已执行；字段类型错误返回 `422`，推送失败（如连不上 RabbitMQ）返回 `500`。
 
 #### 流式运行 Agent
 

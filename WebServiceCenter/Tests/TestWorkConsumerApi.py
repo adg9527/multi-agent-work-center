@@ -32,7 +32,7 @@ def test_pushes_question_to_task_queue(client, queues_cls):
     response = client.post(URL, json={"AgentName": "claude", "question": "检查代码"})
 
     assert response.status_code == 200
-    assert response.json() == {"answer": "Message pushed successfully"}
+    assert response.json() == {"answer": "检查代码 pushed successfully"}
     queues_cls.assert_called_once_with(
         host=settings.RABBITMQ_HOST,
         port=settings.RABBITMQ_PORT,

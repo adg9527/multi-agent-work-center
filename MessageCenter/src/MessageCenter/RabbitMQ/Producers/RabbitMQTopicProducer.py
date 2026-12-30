@@ -37,6 +37,17 @@ class AgentLogProducer:
             self.channel.exchange_declare(exchange=self.exchange, exchange_type='topic', durable=True)
         return self.channel
         
+    def BindQueue(self, queue: str, routing_key: str | None = None):
+        """声明持久化队列并绑定到交换机，保证消费者离线时发布的消息也能被保留。"""
+        if self.channel is None:
+            self.CreateConnection()
+        self.channel.queue_declare(queue=queue, durable=True)
+        self.channel.queue_bind(
+            exchange=self.exchange,
+            queue=queue,
+            routing_key=routing_key or self.routing_key
+        )
+
     def PublishLog(self, message):
         if self.channel is None:
             self.CreateConnection()

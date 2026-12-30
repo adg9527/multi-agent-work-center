@@ -1,6 +1,3 @@
-import threading
-import asyncio
-import time
 import pika
 
 class WorkModelConsumer():
@@ -17,7 +14,7 @@ class WorkModelConsumer():
         self.port = port
         self.queue = queue
         self.routing_key = routing_key
-        self.message = ''
+        self.message = ""
         self.connection = None
         self.channel = None
         self.username = username
@@ -53,6 +50,7 @@ class WorkModelConsumer():
             # asyncio.run(self.agent_work_center.run_agent(AgenName, body.decode()))
             agent_work_center.run_agent(AgenName, body.decode())
             ch.basic_ack(delivery_tag=method.delivery_tag)
+            self.message = body.decode()
             
         self.channel.basic_qos(prefetch_count=1)
         self.channel.basic_consume(
@@ -61,8 +59,22 @@ class WorkModelConsumer():
         )
 
         self.channel.start_consuming()
+        return self.message
 
+    def ConsumeOne(self, AgenName: str, agent_work_center) -> str:
+        """从队列取一条消息交给 Agent 执行并 ack；队列为空时返回空字符串。"""
+        if self.channel is None:
+            self.create_channel()
+        method, properties, body = self.channel.basic_get(queue=self.queue, auto_ack=False)
+        if method is None:
+            return ""
+        question = body.decode()
+        print(f"{self.host}->{self.routing_key}：{question}")
+        agent_work_center.run_agent(AgenName, question)
+        self.channel.basic_ack(delivery_tag=method.delivery_tag)
+        self.message = question
+        return question
 
     def close(self):
         if self.connection and self.connection.is_open:
-                    self.connection.close()
+            self.connection.close()

@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-class WorkConsumerRequest(BaseModel):
+class WorkModelMessageQueueRequest(BaseModel):
     AgentName: str = Field(
         default="codex",
         title="Agent Name",
@@ -10,7 +10,7 @@ class WorkConsumerRequest(BaseModel):
         default="只检查当前目录的main.py文件",
     )
 
-class WorkConsumerResponse(BaseModel):
+class WorkModelMessageQueueResponse(BaseModel):
     answer: str = Field(
         title="Answer",
         default="",
