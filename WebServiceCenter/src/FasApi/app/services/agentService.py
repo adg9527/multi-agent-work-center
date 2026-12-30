@@ -1,8 +1,10 @@
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator
 
-from fastapi.sse import ServerSentEvent
+from fastapi.encoders import jsonable_encoder
+from fastapi.sse import ServerSentEvent, format_sse_event
 
 from AgentCenter import AgentSDKCenter, AgentWorkCenter
 from MessageCenter import AgentLogProducer
@@ -12,11 +14,33 @@ from CommonCenter import settings
 
 logger = logging.getLogger(__name__)
 
+
 class ClientDisconnected(Exception):
     """调用方已断开，用来中止还在运行的 Agent"""
 
+
+def serialize_sse(event: ServerSentEvent) -> bytes:
+    """把 ServerSentEvent 编码成 SSE 文本字节，供 StreamingResponse 输出。"""
+    if event.raw_data is not None:
+        data_str = event.raw_data
+    elif event.data is not None:
+        if hasattr(event.data, "model_dump_json"):
+            data_str = event.data.model_dump_json()
+        else:
+            data_str = json.dumps(jsonable_encoder(event.data), ensure_ascii=False)
+    else:
+        data_str = None
+    return format_sse_event(
+        data_str=data_str,
+        event=event.event,
+        id=event.id,
+        retry=event.retry,
+        comment=event.comment,
+    )
+
+
 class AgentService:
-    async def AgentWebService(self, agentRequest: AgentRequest) -> AsyncIterator[ServerSentEvent]:
+    async def AgentWebService(self, agentRequest: AgentRequest) -> AsyncIterator[bytes]:
         """边运行边返回：若干个 text / reasoning / tool 事件，最后一个 result 事件"""
         loop = asyncio.get_running_loop()
         events: asyncio.Queue[ServerSentEvent | None] = asyncio.Queue()
@@ -62,6 +86,6 @@ class AgentService:
         loop.run_in_executor(None, run)
         try:
             while (event := await events.get()) is not None:
-                yield event
+                yield serialize_sse(event)
         finally:
             disconnected = True

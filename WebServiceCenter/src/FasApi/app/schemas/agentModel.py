@@ -10,7 +10,7 @@ class AgentRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     AgentName: AgentNameType = Field(
-        default="codex",
+        default="opencode",
         title="Agent Name",
         description="要运行的代理",
     )
