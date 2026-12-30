@@ -69,7 +69,7 @@ AgentWorkCenter ──┬── codex     → AgentSDKCenter.ChatAgentRun
 │   │   ├── main.py                           # FastAPI 应用入口
 │   │   └── app/
 │   │       ├── api/v1/router.py              # v1 路由汇总
-│   │       ├── api/v1/endpoints/             # messRouter 提交任务，agentRouter 流式运行 Agent；taskRouter 为空占位
+│   │       ├── api/v1/endpoints/             # messRouter 消息队列接口，agentRouter 流式运行 Agent；taskRouter 为空占位
 │   │       ├── schemas/                      # 请求 / 响应模型
 │   │       └── services/                     # 推送任务到工作队列；运行 Agent 并转成事件流
 │   └── Tests/                                # 两个接口的单元测试
@@ -221,6 +221,57 @@ Invoke-RestMethod -Method Post -Uri http://192.168.79.100:8000/api/v1/mess/workc
 ```
 
 成功返回 `200` 和 `{"answer": "检查代码 pushed successfully"}`（`question` 原文 + ` pushed successfully`），只表示已提交到队列，不代表任务已执行；字段类型错误返回 `422`，推送失败（如连不上 RabbitMQ）返回 `500`。
+
+#### 从队列取出并执行一条任务
+
+`POST /api/v1/mess/workproducer`：从 `task_queue` 取出一条任务交给指定 Agent 同步执行，执行成功后 ack。
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `AgentName` | string | `codex` | `codex`、`claude` 或 `opencode` |
+| `question` | string | `只检查当前目录的main.py文件` | 该接口不使用，任务内容取自队列 |
+
+```powershell
+$body = @{ AgentName = "claude" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://192.168.79.100:8000/api/v1/mess/workproducer `
+  -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+```
+
+- 队列为空时直接返回 `200` 和 `{"answer": ""}`
+- 取到消息时返回 `{"answer": "取到的任务内容"}`
+- Agent 执行异常返回 `500`，消息未 ack，连接关闭后会重新回到队列
+
+#### 发布 Topic 消息
+
+`POST /api/v1/mess/topicproducer`：向 Topic 交换机（默认 `amq.topic`）发布一条消息。
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `routing_key` | string | `agent.log` | 路由键，不能为空 |
+| `message` | string | 必填 | 消息内容，不能为空 |
+
+```powershell
+$body = @{ routing_key = "agent.log"; message = "hello" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://192.168.79.100:8000/api/v1/mess/topicproducer `
+  -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+```
+
+成功返回 `200` 和 `{"answer": "hello pushed successfully"}`。发布前会声明并绑定持久化队列 `http.topic.<routing_key>`（默认 `http.topic.agent.log`），所以即使消费者尚未启动，消息也会保留到被消费。
+
+#### 消费一条 Topic 消息
+
+`POST /api/v1/mess/topicconsumer`：从 `http.topic.<routing_key>` 持久化队列取出一条消息。
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `routing_key` | string | `agent.log` | 需与发布时使用的路由键一致 |
+| `timeout` | number | `2.0` | 最长等待秒数，范围 0 到 30 |
+
+- 取到消息返回 `200` 和 `{"answer": "消息内容"}`
+- 超时未取到返回 `200` 和 `{"answer": ""}`
+- 需要先通过 `/topicproducer` 以相同 `routing_key` 发布消息；旧的临时队列日志消费者不会写入这个持久化队列
+
+命令行日志消费者 `AgentLogConsumer` 仍使用临时独占队列，只接收启动之后发布的日志。
 
 #### 流式运行 Agent
 
