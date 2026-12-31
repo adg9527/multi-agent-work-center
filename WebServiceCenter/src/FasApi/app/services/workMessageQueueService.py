@@ -1,5 +1,11 @@
-from FasApi.app.schemas.workMessageQueueModel import WorkModelMessageQueueRequest,WorkModelMessageQueueResponse
-from AgentCenter import AgentWorkCenter,AgentSDKCenter
+from FasApi.app.schemas.agentModel import AgentResponse
+from FasApi.app.schemas.workMessageQueueModel import (
+    WorkModelConsumeRequest,
+    WorkModelConsumeResponse,
+    WorkModelMessageQueueRequest,
+    WorkModelMessageQueueResponse,
+)
+from AgentCenter import AgentSDKCenter
 from MessageCenter import AgentLogProducer,WorkModelQueues,WorkModelConsumer
 from CommonCenter import settings
 
@@ -15,12 +21,12 @@ class WorkMessagesQueueService:
             password=settings.RABBITMQ_PASSWORD
             )
         try:
-            producer.send_message(request.question)
+            producer.send_message(request.question, request.AgentName)
             return WorkModelMessageQueueResponse(answer=f"{request.question} pushed successfully")
         finally:
             producer.close()
 
-    def ReceivedMessagesFromWorkQueue(self,request:WorkModelMessageQueueRequest)->WorkModelMessageQueueResponse:
+    def ReceivedMessagesFromWorkQueue(self,request:WorkModelConsumeRequest)->WorkModelConsumeResponse:
         consumer = WorkModelConsumer(
             host=settings.RABBITMQ_HOST,
             port=settings.RABBITMQ_PORT,
@@ -37,9 +43,10 @@ class WorkMessagesQueueService:
         )
         try:
             agent_sdk_center = AgentSDKCenter(producer)
-            agent_work_center = AgentWorkCenter(agent_sdk_center)
-            message = consumer.ConsumeOne(request.AgentName,agent_work_center)
-            return WorkModelMessageQueueResponse(answer=message)
+            result = consumer.ConsumeOne(request.AgentName,agent_sdk_center)
+            if result is None:      # 队列为空
+                return WorkModelConsumeResponse()
+            return WorkModelConsumeResponse(answer=result.answer, result=AgentResponse.model_validate(result))
         finally:
             consumer.close()
             producer.CloseConnection()

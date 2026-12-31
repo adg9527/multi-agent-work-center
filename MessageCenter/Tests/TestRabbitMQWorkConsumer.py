@@ -144,10 +144,6 @@ def test_close_without_connection_does_nothing(consumer):
     consumer.close()  # 不应抛异常
 
 
-# ---- 已知问题：代码修好后这些用例会变成 XPASS 并报错，届时去掉 xfail 标记 ----
-
-
-@pytest.mark.xfail(strict=True, reason="callback 没有 try/except：代理报错会让整个消费者退出，消息也不 ack")
 def test_agent_error_does_not_kill_consumer(consumer, dispatcher):
     consumer.ConsumeWork("claude", dispatcher)
     ch = make_channel()
@@ -158,10 +154,28 @@ def test_agent_error_does_not_kill_consumer(consumer, dispatcher):
     ch.basic_ack.assert_called_once_with(delivery_tag=3)
 
 
-@pytest.mark.xfail(strict=True, reason="未设置 heartbeat：代理任务超过约 60 秒，RabbitMQ 会断开连接")
 def test_heartbeat_covers_long_agent_tasks(blocking_connection):
     WorkModelConsumer("task_queue", "task_queue").create_channel()
 
     heartbeat = blocking_connection.call_args.args[0].heartbeat
     # OpenCode 代理的超时是 600 秒；0 表示关闭心跳
     assert heartbeat is not None and (heartbeat == 0 or heartbeat >= 600)
+
+
+@pytest.mark.parametrize("headers, expected", [(None, "codex"), ({}, "codex"), ({"agent": "claude"}, "claude")])
+def test_task_agent_overrides_consumer_agent(consumer, dispatcher, headers, expected):
+    consumer.create_channel()
+    consumer.channel.basic_get.return_value = (MagicMock(delivery_tag=1), MagicMock(headers=headers), b"hi")
+
+    consumer.ConsumeOne("codex", dispatcher)
+
+    dispatcher.run_agent.assert_called_once_with(expected, "hi")
+
+
+def test_invalid_utf8_message_does_not_kill_consumer(consumer, dispatcher):
+    consumer.ConsumeWork("claude", dispatcher)
+    ch = make_channel()
+
+    deliver(consumer, ch, body=b"\xff\xfe", tag=9)
+
+    ch.basic_ack.assert_called_once_with(delivery_tag=9)

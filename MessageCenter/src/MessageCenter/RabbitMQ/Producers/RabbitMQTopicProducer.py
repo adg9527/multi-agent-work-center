@@ -1,5 +1,7 @@
 import pika
-import sys
+
+# 具名队列的声明参数，生产者和消费者必须一致。限制长度，避免没人消费时日志无限堆积占满磁盘
+NAMED_QUEUE_ARGUMENTS = {'x-max-length': 10000}
 
 class AgentLogProducer:
     def __init__(
@@ -41,7 +43,7 @@ class AgentLogProducer:
         """声明持久化队列并绑定到交换机，保证消费者离线时发布的消息也能被保留。"""
         if self.channel is None:
             self.CreateConnection()
-        self.channel.queue_declare(queue=queue, durable=True)
+        self.channel.queue_declare(queue=queue, durable=True, arguments=NAMED_QUEUE_ARGUMENTS)
         self.channel.queue_bind(
             exchange=self.exchange,
             queue=queue,

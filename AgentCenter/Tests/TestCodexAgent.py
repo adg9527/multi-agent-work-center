@@ -1,7 +1,8 @@
 from openai_codex import AsyncCodex, Sandbox
 import asyncio
+from pathlib import Path
 async def test_run(question:str):
-    WorkSpackePat = r"D:\project\Automatic task processing platform\Multi-agent work center\Agent Center\ChatGPTAgent"
+    WorkSpackePat = str(Path(__file__).resolve().parents[1])     # 仓库里的 AgentCenter 目录
 
     async with AsyncCodex() as codex:
         thread = await codex.thread_start(

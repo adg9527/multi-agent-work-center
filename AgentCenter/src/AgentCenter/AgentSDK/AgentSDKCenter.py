@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import time
 from pathlib import Path
 
 from claude_agent_sdk import (
@@ -49,26 +51,24 @@ from opencode.types import (
 )
 from opencode import AsyncOpencodeServer
 
-from pydantic import BaseModel
+from .AgentResult import AgentError, AgentErrorCode, AgentResult, AgentStatus, AgentUsage
+
+logger = logging.getLogger(__name__)
+
+# 单个任务的最长执行时间（秒）。要小于 RabbitMQ 默认 30 分钟的确认超时，否则任务会回到队列重复执行
+DEFAULT_TIMEOUT = 25 * 60
 
 # 默认工作目录：仓库里的 AgentCenter 目录，按本文件位置计算，换电脑或换目录都能用
 # parents: [0]=AgentSDK [1]=AgentCenter（包） [2]=src [3]=AgentCenter
 DEFAULT_WORKSPACE = str(Path(__file__).resolve().parents[3])
-
-class AgentResult(BaseModel):
-    """三个 Agent 统一的返回值；转 JSON 用 result.model_dump_json()"""
-    agent: str                  # codex / claude / opencode
-    question: str
-    success: bool = False       # 没有收到正常结束的事件时保持 False
-    answer: str = ""            # Agent 的最终回复
-    error: str | None = None    # 失败原因
 
 class AgentSDKCenter:
     def __init__(
             self,
             channel,
             WorkSpacePath: str = DEFAULT_WORKSPACE,
-            on_event=None
+            on_event=None,
+            timeout: float | None = DEFAULT_TIMEOUT
             ):
         # 除 item/completed 外，其余已知事件统一在一个 elif 里处理
         self.EVENT_LABELS = {
@@ -84,22 +84,81 @@ class AgentSDKCenter:
             "item/autoApprovalReview/completed": "自动审批完成",
             "thread/tokenUsage/updated": "Token 用量更新",
         }
-        # 增量事件：打印时不换行
-        DELTA_EVENTS = {"item/agentMessage/delta", "item/commandExecution/outputDelta"}
 
         self.WorkSpacePath = WorkSpacePath
 
         self.channel = channel
+        self._log_failed = False
+
+        # 超时后取消任务并返回 timeout 错误；None 表示不限时
+        self.timeout = timeout
 
         # 可选回调 on_event(类型, 内容)，类型为 text / reasoning / tool；用于实时输出
         # 回调里抛异常会中止正在运行的 Agent
         self.on_event = on_event
+
+        # 名称到运行方法的映射，run_agent 按名称分发
+        self.agents = {
+            "codex": self.ChatAgentRun,
+            "claude": self.ClaudeAgentRun,
+            "opencode": self.OpenAgentRun
+        }
+
+    def run_agent(self, agent_name, question):
+        if agent_name in self.agents:
+            self._log_failed = False
+            return asyncio.run(self._run_with_timeout(agent_name, question))
+        else:
+            print("无效参数")
+            return AgentResult(
+                agent=agent_name,
+                question=question,
+                error=AgentError(code=AgentErrorCode.INVALID_AGENT, message=f"未知的 Agent：{agent_name}"),
+            )
+
+    async def _run_with_timeout(self, agent_name, question):
+        started = time.monotonic()
+        timer = asyncio.timeout(self.timeout)
+        try:
+            async with timer:
+                return await self.agents[agent_name](question)
+        except TimeoutError:
+            if not timer.expired():     # Agent 自己抛出的超时，不是这里触发的
+                raise
+            return self._finish(AgentResult(
+                agent=agent_name,
+                question=question,
+                error=AgentError(code=AgentErrorCode.TIMEOUT, message=f"执行超过 {self.timeout} 秒，已取消"),
+            ), started)
+
+    def _log(self, message: str):
+        """发布 Agent 日志。日志只是辅助，发不出去时告警一次，不影响任务执行"""
+        if self._log_failed:
+            return
+        try:
+            self.channel.PublishLog(message)
+        except Exception:
+            self._log_failed = True     # 本次任务不再尝试，避免每个事件都等一次连接超时
+            logger.warning("Agent 日志发布失败，本次任务不再发送日志", exc_info=True)
+            try:
+                self.channel.CloseConnection()      # 丢弃坏连接，下次任务重新连接
+            except Exception:
+                logger.debug("关闭日志连接失败", exc_info=True)
+
+    @staticmethod
+    def _finish(agent_result: AgentResult, started: float) -> AgentResult:
+        """三个 Agent 返回前的统一收尾：补上耗时，以及没收到结束事件时的错误"""
+        agent_result.duration_ms = int((time.monotonic() - started) * 1000)
+        if not agent_result.success and agent_result.error is None:
+            agent_result.error = AgentError(code=AgentErrorCode.NO_RESULT, message="没有收到任务结束事件")
+        return agent_result
 
     def _emit(self, event_type: str, content: str):
         if self.on_event is not None:
             self.on_event(event_type, content)
 
     async def ClaudeAgentRun(self, question:str) -> AgentResult:
+        started = time.monotonic()
         agent_result = AgentResult(agent="claude", question=question)
         options = ClaudeAgentOptions(
             cwd=self.WorkSpacePath,
@@ -118,7 +177,7 @@ class AgentSDKCenter:
             elif isinstance(message, AssistantMessage):
                 for content in message.content:
 
-                    self.channel.PublishLog(f"ClaudeAgent->Processing content: {content}")
+                    self._log(f"ClaudeAgent->Processing content: {content}")
                     if isinstance(content, ToolUseBlock):
                         self._emit("tool", content.name)
 
@@ -130,15 +189,30 @@ class AgentSDKCenter:
                     #     print("\n[执行项结束]")
 
             elif isinstance(message, ResultMessage):    # 任务结束
-                agent_result.success = not message.is_error
+                agent_result.session_id = message.session_id
+                if message.usage:
+                    # Claude 的 input_tokens 不含缓存，这里加上缓存读取和写入
+                    cached = message.usage.get("cache_read_input_tokens") or 0
+                    agent_result.usage = AgentUsage(
+                        input_tokens=(message.usage.get("input_tokens") or 0) + cached
+                        + (message.usage.get("cache_creation_input_tokens") or 0),
+                        output_tokens=message.usage.get("output_tokens") or 0,
+                        cached_tokens=cached,
+                    )
                 if message.is_error:
-                    agent_result.error = "; ".join(message.errors or []) or message.result or message.subtype
+                    agent_result.status = AgentStatus.FAILED
+                    agent_result.error = AgentError(
+                        code=AgentErrorCode.AGENT_ERROR,
+                        message="; ".join(message.errors or []) or message.result or message.subtype,
+                    )
                 else:
+                    agent_result.status = AgentStatus.SUCCEEDED
                     agent_result.answer = message.result or ""
 
-        return agent_result
+        return self._finish(agent_result, started)
 
     async def ChatAgentRun(self,question: str) -> AgentResult:
+        started = time.monotonic()
         agent_result = AgentResult(agent="codex", question=question)
         async with AsyncCodex() as codex:
             thread = await codex.thread_start(
@@ -150,13 +224,15 @@ class AgentSDKCenter:
                 }
             )
 
+            agent_result.session_id = thread.id
+
             result = await thread.turn(question)
 
             async for event in result.stream():
                 event_type = event.method
                 payload = event.payload
 
-                self.channel.PublishLog(f"Codex->Processing event:[{event_type}] {payload}")
+                self._log(f"Codex->Processing event:[{event_type}] {payload}")
 
                 if event_type == "item/agentMessage/delta":
                     self._emit("text", payload.delta)
@@ -187,19 +263,32 @@ class AgentSDKCenter:
 
                 elif event_type == "turn/completed":        # 任务结束
                     turn = payload.turn
-                    agent_result.success = turn.status.value == "completed"
-                    if not agent_result.success:
-                        agent_result.error = turn.error.message if turn.error else turn.status.value
+                    turn_status = turn.status.value
+                    message = turn.error.message if turn.error else turn_status
+                    if turn_status == "completed":
+                        agent_result.status = AgentStatus.SUCCEEDED
+                    elif turn_status == "interrupted":
+                        agent_result.status = AgentStatus.INTERRUPTED
+                        agent_result.error = AgentError(code=AgentErrorCode.INTERRUPTED, message=message)
+                    else:
+                        agent_result.error = AgentError(code=AgentErrorCode.AGENT_ERROR, message=message)
 
-                elif event_type in self.EVENT_LABELS:
-                    label = self.EVENT_LABELS[event_type]
+                elif event_type == "thread/tokenUsage/updated":
+                    # 每次任务都新建 thread，所以 total 就是本次任务的累计用量；input_tokens 已含缓存
+                    total = payload.token_usage.total
+                    agent_result.usage = AgentUsage(
+                        input_tokens=total.input_tokens,
+                        output_tokens=total.output_tokens,
+                        cached_tokens=total.cached_input_tokens,
+                    )
 
-                else:
-                    print("[未知事件]", event_type, payload)
+                elif event_type not in self.EVENT_LABELS:
+                    logger.debug("未知的 Codex 事件：%s %s", event_type, payload)
 
-        return agent_result
+        return self._finish(agent_result, started)
 
     async def OpenAgentRun(self,question:str) -> AgentResult:
+        started = time.monotonic()
         agent_result = AgentResult(agent="opencode", question=question)
         answer_message_id = None
         # 不传 model 时 OpenCode 会用它自己的默认模型
@@ -217,6 +306,8 @@ class AgentSDKCenter:
                     model=model
                 )
 
+                agent_result.session_id = session.id
+
                 async with client.events.for_session(session.id) as events:
                     await client.session.prompt(
                         session.id,
@@ -224,25 +315,34 @@ class AgentSDKCenter:
                     )
                     async for event in events:
 
-                        self.channel.PublishLog(f"OpenCodeAgent->Processing event: {event}")
+                        self._log(f"OpenCodeAgent->Processing event: {event}")
 
                         if isinstance(event, SessionReasoningDeltaEvent):
                             self._emit("reasoning", event.data.delta)
 
                         # 任务结束以 session.execution.* 为准，收不到 SessionIdleEvent
                         elif isinstance(event, (SessionExecutionSucceededEvent, SessionIdleEvent)):
-                            agent_result.success = True
+                            agent_result.status = AgentStatus.SUCCEEDED
                             agent_result.error = None       # 中途失败但重试成功的，不算失败
                             break
                         elif isinstance(event, SessionExecutionFailedEvent):
-                            agent_result.error = event.data.error.message
+                            agent_result.error = AgentError(
+                                code=AgentErrorCode.AGENT_ERROR, message=event.data.error.message
+                            )
                             break
                         elif isinstance(event, SessionExecutionInterruptedEvent):
-                            agent_result.error = f"任务被中断：{event.data.reason}"
+                            agent_result.status = AgentStatus.INTERRUPTED
+                            agent_result.error = AgentError(
+                                code=AgentErrorCode.INTERRUPTED, message=f"任务被中断：{event.data.reason}"
+                            )
                             break
                         elif isinstance(event, PermissionAskedEvent):
                             # 没有人能在队列里点确认，继续等会一直卡住
-                            agent_result.error = f"需要授权：{event.data.action} {event.data.resources}"
+                            agent_result.status = AgentStatus.PERMISSION_REQUIRED
+                            agent_result.error = AgentError(
+                                code=AgentErrorCode.PERMISSION_REQUIRED,
+                                message=f"需要授权：{event.data.action} {', '.join(event.data.resources)}",
+                            )
                             break
 
                         elif isinstance(event, (
@@ -263,10 +363,6 @@ class AgentSDKCenter:
                             SessionReasoningEndedEvent,
                             SessionUsageUpdatedEvent,
                         )):
-                            event_info = {
-                                "event_name": type(event).__name__,
-                                **event.model_dump(mode="json"),
-                            }
                             if isinstance(event, SessionTextDeltaEvent):
                                 # 换了一条消息就重新拼接，只保留最后一条回复
                                 if event.data.assistant_message_id != answer_message_id:
@@ -278,8 +374,40 @@ class AgentSDKCenter:
                                 self._emit("tool", event.data.name)
                             elif isinstance(event, SessionStepFailedEvent):
                                 # 单步失败可能会自动重试，先记下原因，不在这里结束
-                                agent_result.error = event.data.error.message
+                                agent_result.error = AgentError(
+                                    code=AgentErrorCode.AGENT_ERROR, message=event.data.error.message
+                                )
+                            elif isinstance(event, SessionStepEndedEvent):
+                                # 每步各报一次用量，逐步累加；缓存和推理是单独计数的，分别并入输入和输出
+                                tokens = event.data.tokens
+                                usage = agent_result.usage or AgentUsage()
+                                usage.input_tokens += int(tokens.input + tokens.cache.read + tokens.cache.write)
+                                usage.output_tokens += int(tokens.output + tokens.reasoning)
+                                usage.cached_tokens += int(tokens.cache.read)
+                                agent_result.usage = usage
                         # else:
                         #     print("Unknown event type----->",event)
 
-        return agent_result
+        return self._finish(agent_result, started)
+
+
+async def main():
+    """把 agent-worker 注册到 Nacos，并保持运行"""
+    # 只有注册服务时才需要 Nacos，放在这里避免导入 AgentCenter 就依赖它
+    from Nacos import NacosRegistrClient
+
+    client = NacosRegistrClient()
+    await client.connect()
+    try:
+        result = await client.registerService(
+            serviceName="agent-worker",
+            ip="192.168.79.100",
+            port=8080
+        )
+        print(result)
+        await asyncio.Event().wait()
+    finally:
+        await client.close()
+
+if __name__ == "__main__":
+    asyncio.run(main())
