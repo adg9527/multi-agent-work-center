@@ -41,7 +41,8 @@ class WorkModelQueues():
             arguments={'x-queue-type': 'quorum'}
         )
     
-    def send_message(self,message:str):
+    def send_message(self,message:str,agent_name:str|None = None):
+        """agent_name 放在消息头里，指定由哪个 Agent 执行；不传则由消费者决定"""
         self.message = message
         if self.channel is None:
             self.create_channel()
@@ -51,7 +52,8 @@ class WorkModelQueues():
             routing_key=self.routing_key,
             body=self.message,
             properties=pika.BasicProperties(
-                delivery_mode=2
+                delivery_mode=2,
+                headers={'agent': agent_name} if agent_name else None
             )
         )
 

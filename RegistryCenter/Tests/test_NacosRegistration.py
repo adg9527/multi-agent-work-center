@@ -1,16 +1,16 @@
 import asyncio
 
-import httpx
-import requests
-
 from Nacos import NacosRegistrClient
 
 async def find_works():
     client = NacosRegistrClient()
     await client.connect()
-    instances = await client.discoverService("agent-worker")
-    print(instances)
-    return instances
+    try:
+        instances = await client.discoverService("agent-worker")
+        print(instances)
+        return instances
+    finally:
+        await client.close()
 
 async def main():
     instances = await find_works()

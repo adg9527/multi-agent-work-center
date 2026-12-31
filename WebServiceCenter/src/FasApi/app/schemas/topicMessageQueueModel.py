@@ -12,6 +12,7 @@ class TopicMessageRequest(BaseModel):
         title="Routing Key",
         description="Topic 路由键，需与 AgentLogConsumer 订阅的 routing_key 匹配",
         min_length=1,
+        max_length=200,
         examples=["agent.log", "agent.*.log"],
     )
     message: str = Field(
@@ -25,11 +26,15 @@ class TopicMessageRequest(BaseModel):
 class TopicMessageConsumeRequest(BaseModel):
     """从 Topic 交换机消费一条消息；未收到时等待 timeout 秒后返回空字符串。"""
 
+    # 与发布接口一致，否则带空格的 routing_key 会对应到不同的队列
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     routing_key: str = Field(
         default="agent.log",
         title="Routing Key",
         description="Topic 路由键，需与发布者使用的 routing_key 匹配",
         min_length=1,
+        max_length=200,
         examples=["agent.log"],
     )
     timeout: float = Field(

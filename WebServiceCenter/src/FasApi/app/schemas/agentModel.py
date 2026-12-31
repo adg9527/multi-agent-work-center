@@ -2,7 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# 和 AgentWorkCenter.agents 里注册的名字保持一致
+from AgentCenter import AgentResult
+
+# 和 AgentSDKCenter.agents 里注册的名字保持一致
 AgentNameType = Literal["codex", "claude", "opencode"]
 
 class AgentRequest(BaseModel):
@@ -21,17 +23,15 @@ class AgentRequest(BaseModel):
         examples=["只检查当前目录的main.py文件"],
     )
 
-class AgentStreamChunk(BaseModel):
-    """流里 text / reasoning / tool 事件的数据"""
-    content: str = Field(title="Content", description="文字片段；tool 事件时为工具名或命令")
-
-class AgentResponse(BaseModel):
-    """流里最后一个 result 事件的数据
-字段和 AgentCenter 的 AgentResult 一致，可用 AgentResponse.model_validate(result) 直接转换"""
+class AgentResponse(AgentResult):
+    """统一格式的执行结果
+    字段直接继承 AgentCenter 的 AgentResult，可用 AgentResponse.model_validate(result) 转换"""
     model_config = ConfigDict(from_attributes=True)
 
     agent: AgentNameType = Field(title="Agent Name", description="实际运行的代理")
-    question: str = Field(title="Question", description="交给代理的任务")
-    success: bool = Field(title="Success", description="任务是否正常完成")
-    answer: str = Field(default="", title="Answer", description="代理的最终回复")
-    error: str | None = Field(default=None, title="Error", description="失败原因，成功时为 null")
+
+class AgentStreamResponse(AgentResponse):
+    """流里每个事件的数据：统一格式的全部字段，加上本事件的类型和片段。
+    运行中 status 为 running，其余结果字段为空；最后一个 result 事件才是完整结果"""
+    type: Literal["text", "reasoning", "tool", "result"] = Field(title="Type", description="事件类型，与 SSE 的 event 相同")
+    content: str = Field(default="", title="Content", description="本次的文字片段；tool 事件时为工具名或命令；result 事件时为空")

@@ -1,6 +1,11 @@
+import logging
 import time
 
 import pika
+
+from ..Producers.RabbitMQTopicProducer import NAMED_QUEUE_ARGUMENTS
+
+logger = logging.getLogger(__name__)
 
 class AgentLogConsumer:
     def __init__(
@@ -42,7 +47,9 @@ class AgentLogConsumer:
             self.channel.exchange_declare(exchange=self.exchange, exchange_type='topic', durable=True)
         if self.queue:
             # 指定队列名时使用持久化队列，消息会在消费者离线期间保留
-            result = self.channel.queue_declare(queue=self.queue, durable=True)
+            result = self.channel.queue_declare(
+                queue=self.queue, durable=True, arguments=NAMED_QUEUE_ARGUMENTS
+            )
         else:
             # 默认创建临时独占队列，只接收启动之后发布的消息
             result = self.channel.queue_declare(queue='', exclusive=True)
@@ -51,8 +58,8 @@ class AgentLogConsumer:
         return self.channel, self.queue_name
 
     def callback(self, ch, method, props, body):
-        print(f"Received message: {body.decode()}")
-        self.messages = body.decode()
+        self.messages = body.decode(errors="replace")
+        print(f"Received message: {self.messages}")
 
     def start(self):
         if self.channel is None:
@@ -68,8 +75,8 @@ class AgentLogConsumer:
         while True:
             method, props, body = self.channel.basic_get(queue=self.queue_name, auto_ack=True)
             if method is not None:
-                self.messages = body.decode()
-                print(f"Received message: {self.messages}")
+                self.messages = body.decode(errors="replace")
+                logger.info("Received message: %s", self.messages)
                 return self.messages
             if time.monotonic() >= deadline:
                 return ""

@@ -4,9 +4,10 @@ from claude_agent_sdk import (
 )
 from functools import partial
 import asyncio
+from pathlib import Path
 
 async def test_run(question:str):
-    WorkSpacePath = r"D:\project\Automatic task processing platform\Multi-agent work center\Agent Center\ClaudeCodeAgent"
+    WorkSpacePath = str(Path(__file__).resolve().parents[1])     # 仓库里的 AgentCenter 目录
     options = ClaudeAgentOptions(cwd=WorkSpacePath,allowed_tools=["Read", "Glob", "Grep", "Edit", "Write"])
 
     async for message in query(prompt=question,options=options):

@@ -1,12 +1,17 @@
 from opencode.types import (
     SessionIdleEvent, SessionTextDeltaEvent, SessionToolCalledEvent,
     SessionToolFailedEvent, SessionStepFailedEvent,
+    SessionExecutionSucceededEvent,
+    SessionExecutionFailedEvent,
+    SessionExecutionInterruptedEvent,
+    PermissionAskedEvent,
 )
 from opencode import AsyncOpencodeServer
 import asyncio
+from pathlib import Path
 
 async def test_run(question:str):
-    WorkSpacePath = r"D:\project\Automatic task processing platform\Multi-agent work center\Agent Center\OpenCodeAgent"
+    WorkSpacePath = str(Path(__file__).resolve().parents[1])     # 仓库里的 AgentCenter 目录
 
     async with AsyncOpencodeServer(cwd=WorkSpacePath) as server:
         async with server.client() as client:
@@ -34,8 +39,11 @@ async def test_run(question:str):
                     elif isinstance(event, SessionStepFailedEvent):
                         print("\n[任务失败]", event.data.error)
 
-                    elif isinstance(event, SessionIdleEvent):
-                        print("\n[任务结束]")
+                    elif isinstance(event, (
+                        SessionIdleEvent, SessionExecutionSucceededEvent, SessionExecutionFailedEvent,
+                        SessionExecutionInterruptedEvent, PermissionAskedEvent,
+                    )):
+                        print("\n[任务结束]", type(event).__name__)
                         break
 
 if __name__ =="__main__":

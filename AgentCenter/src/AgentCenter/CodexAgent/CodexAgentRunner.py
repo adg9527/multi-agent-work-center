@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import logging
+from pathlib import Path
 
 from openai_codex import AsyncCodex, Sandbox
 from openai_codex.generated.v2_all import (
@@ -31,7 +32,7 @@ DELTA_EVENTS = {"item/agentMessage/delta", "item/commandExecution/outputDelta"}
 
 
 async def ChatAgentRun(question: str,topicChannel) -> str:
-    WorkSpacePath = r"D:\project\Automatic task processing platform\Multiagentworkcenter\AgentCenter"
+    WorkSpacePath = str(Path(__file__).resolve().parents[3])     # 仓库里的 AgentCenter 目录
 
     logging.basicConfig(level=logging.INFO)
 
@@ -84,4 +85,7 @@ if __name__ == "__main__":
     # 需要看命令输出和执行项详情时改成 logging.DEBUG
     question = "检查当前项目的 Python 代码，找出明显的问题"
     topicProducer = AgentLogProducer()
-    asyncio.run(ChatAgentRun(question, topicProducer.CreateConnection()))
+    try:
+        asyncio.run(ChatAgentRun(question, topicProducer))
+    finally:
+        topicProducer.CloseConnection()
